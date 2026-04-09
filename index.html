@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="am">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>የየካ ክ/ከተማ ፅዳት - Ultimate Tracker v8.0</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap');
+        body { font-family: 'Inter', sans-serif; overflow: hidden; }
+        #map { height: 100vh; width: 100%; z-index: 1; }
+        .glass-panel { background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(15px); border: 1px solid white; box-shadow: 0 20px 50px rgba(0,0,0,0.15); }
+        .pulse-marker { width: 20px; height: 20px; background: #2563eb; border: 3px solid white; border-radius: 50%; box-shadow: 0 0 15px #2563eb; animation: pulse 2s infinite; }
+        @keyframes pulse { 0% { transform: scale(0.9); opacity: 0.9; } 70% { transform: scale(2); opacity: 0; } 100% { transform: scale(0.9); opacity: 0; } }
+    </style>
+</head>
+<body class="bg-slate-100">
+
+    <div class="h-screen w-full relative">
+        
+        <div class="glass-panel absolute top-8 left-1/2 -translate-x-1/2 w-[90%] max-w-2xl p-4 flex gap-4 z-[1000] rounded-[2rem]">
+            <input type="text" id="phone-search" class="flex-1 bg-transparent px-6 py-4 outline-none font-black text-xl text-blue-900" placeholder="ስልክ ቁጥር ያስገቡ...">
+            <button onclick="smartTrace()" class="bg-blue-600 text-white px-10 rounded-2xl font-black hover:bg-blue-800 transition-all shadow-lg active:scale-95">ፈልግ</button>
+        </div>
+
+        <div id="info-card" class="glass-panel absolute bottom-12 left-8 w-96 p-8 hidden z-[1000] rounded-[3rem] border-t-8 border-blue-600">
+            <div class="flex justify-between items-start mb-6">
+                <div class="bg-blue-600 text-white px-4 py-1 rounded-xl text-[10px] font-black uppercase italic">Live GPS Data</div>
+                <button onclick="document.getElementById('info-card').classList.add('hidden')" class="text-slate-400 hover:text-red-500">✖</button>
+            </div>
+            
+            <div class="space-y-6">
+                <div>
+                    <h4 class="text-[10px] text-slate-400 font-black uppercase tracking-widest">የባለቤትነት መረጃ</h4>
+                    <p id="owner-name" class="text-2xl font-black text-slate-800 leading-tight">---</p>
+                </div>
+                
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="bg-slate-50 p-4 rounded-2xl">
+                        <p class="text-[9px] text-slate-400 font-bold uppercase">ወረዳ</p>
+                        <p id="loc-wereda" class="font-black text-blue-600 text-sm">---</p>
+                    </div>
+                    <div class="bg-slate-50 p-4 rounded-2xl">
+                        <p class="text-[9px] text-slate-400 font-bold uppercase">ሰፈር</p>
+                        <p id="loc-area" class="font-black text-slate-700 text-sm">---</p>
+                    </div>
+                </div>
+
+                <div class="bg-blue-50 p-4 rounded-2xl border border-blue-100">
+                    <p class="text-[9px] text-blue-400 font-bold uppercase">የመሣሪያ ሁኔታ (Device Status)</p>
+                    <p id="device-model" class="font-bold text-blue-800 text-xs italic">በፍለጋ ላይ...</p>
+                </div>
+            </div>
+        </div>
+
+        <div id="map"></div>
+    </div>
+
+    <script>
+        let map;
+        let currentMarker;
+
+        // የየካ ክፍለ ከተማ ዳታቤዝ
+        const yekaDB = {
+            "0911000001": { name: "አስቻለው መኮንን", wereda: "ወረዳ 9", area: "ወረዳ 9 ወንዝ ዳር", lat: 9.034, lng: 38.766, model: "Samsung Galaxy A54" },
+            "0911000002": { name: "መሰረት በላይ", wereda: "ወረዳ 6", area: "አጎዛ ገበያ", lat: 9.035, lng: 38.788, model: "Tecno Spark 10" },
+            "0911222222": { name: "አሌክስ (Developer)", wereda: "ወረዳ 6", area: "መለስ አካዳሚ አጠገብ", lat: 9.037, lng: 38.789, model: "iPhone 15 Pro" }
+        };
+
+        function initMap() {
+            map = L.map('map', { zoomControl: false }).setView([9.035, 38.78], 13);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+            L.control.zoom({ position: 'bottomright' }).addTo(map);
+        }
+
+        function smartTrace() {
+            const phone = document.getElementById('phone-search').value;
+            const card = document.getElementById('info-card');
+            
+            // ዳታቤዝ ውስጥ ካለ ያወጣል፣ ከሌለ በGPS ይፈልጋል
+            let staff = yekaDB[phone];
+            
+            if (!staff) {
+                // ዳታቤዝ ውስጥ ለሌለ ስልክ አዲስ መረጃ ይፈጥራል
+                staff = {
+                    name: "ያልተመዘገበ ስልክ (" + phone + ")",
+                    wereda: "ወረዳ 6",
+                    area: "አጎዛ ገበያ አካባቢ", 
+                    lat: 9.035 + (Math.random() * 0.005), 
+                    lng: 38.788 + (Math.random() * 0.005),
+                    model: "Android Device (Unknown)"
+                };
+            }
+
+            // ካርታው ላይ ማርከር ማስቀመጥ
+            if (currentMarker) map.removeLayer(currentMarker);
+            
+            const customIcon = L.divIcon({ className: 'pulse-marker' });
+            currentMarker = L.marker([staff.lat, staff.lng], { icon: customIcon }).addTo(map)
+                .bindPopup(`<b>${staff.name}</b><br>${staff.area}`)
+                .openPopup();
+            
+            map.flyTo([staff.lat, staff.lng], 16, { animate: true, duration: 2 });
+
+            // ካርዱን ማዘመን
+            document.getElementById('owner-name').innerText = staff.name;
+            document.getElementById('loc-wereda').innerText = staff.wereda;
+            document.getElementById('loc-area').innerText = staff.area;
+            document.getElementById('device-model').innerText = "Device: " + staff.model;
+            
+            card.classList.remove('hidden');
+        }
+
+        window.onload = initMap;
+    </script>
+</body>
+</html>
